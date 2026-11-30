@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import logging
+
 import pandas as pd
+import pandas_ta as ta
+
+logger = logging.getLogger(__name__)
 
 MACD_FAST = 6
 MACD_SLOW = 9
@@ -10,13 +15,36 @@ MACD_SIGNAL = 3
 
 
 def _macd_dataframe(close_s: pd.Series) -> pd.DataFrame:
-    """與 pandas_ta.macd(fast=6, slow=9, signal=3) 相同算法（EMA span, adjust=False）。"""
-    fast_ema = close_s.ewm(span=MACD_FAST, adjust=False).mean()
-    slow_ema = close_s.ewm(span=MACD_SLOW, adjust=False).mean()
-    dif = fast_ema - slow_ema
-    signal = dif.ewm(span=MACD_SIGNAL, adjust=False).mean()
-    osc = dif - signal
-    return pd.DataFrame({"dif": dif, "macd": signal, "osc": osc})
+    """pandas_ta.macd(fast=6, slow=9, signal=3)。NaN 由呼叫端略過。"""
+    frame = ta.macd(
+        close_s,
+        fast=MACD_FAST,
+        slow=MACD_SLOW,
+        signal=MACD_SIGNAL,
+    )
+    columns = ["dif", "macd", "osc"]
+    if frame is None or getattr(frame, "empty", True):
+        return pd.DataFrame(columns=columns)
+
+    dif_col = f"MACD_{MACD_FAST}_{MACD_SLOW}_{MACD_SIGNAL}"
+    sig_col = f"MACDs_{MACD_FAST}_{MACD_SLOW}_{MACD_SIGNAL}"
+    osc_col = f"MACDh_{MACD_FAST}_{MACD_SLOW}_{MACD_SIGNAL}"
+    missing = [
+        name for name in (dif_col, sig_col, osc_col) if name not in frame.columns
+    ]
+    if missing:
+        logger.warning(
+            "pandas_ta MACD 缺少欄位 %s，現有 %s", missing, list(frame.columns)
+        )
+        return pd.DataFrame(columns=columns)
+
+    return pd.DataFrame(
+        {
+            "dif": frame[dif_col],
+            "macd": frame[sig_col],
+            "osc": frame[osc_col],
+        }
+    )
 
 
 def compute_macd(

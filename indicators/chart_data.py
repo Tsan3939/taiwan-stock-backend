@@ -20,6 +20,8 @@ logger = logging.getLogger(__name__)
 # 最長回看：MA240(240)、RSI12、KD → 取約 380 曆日緩衝
 INDICATOR_BUFFER_TRADING_DAYS = 260
 BUFFER_CALENDAR_DAYS = 380
+# MACD(6,9,3) 暖機。實際抓取仍用上面較長的緩衝，算完再裁回使用者區間。
+MACD_BUFFER_CALENDAR_DAYS = 60
 
 
 def _finite_price(value: object) -> float | None:
@@ -61,9 +63,8 @@ def _rolling_mean(values: list[float | None], window: int) -> list[float | None]
 
 
 def _buffer_start(start_date: str) -> str:
-    dt = datetime.strptime(start_date, "%Y-%m-%d") - timedelta(
-        days=BUFFER_CALENDAR_DAYS
-    )
+    buffer_days = max(BUFFER_CALENDAR_DAYS, MACD_BUFFER_CALENDAR_DAYS)
+    dt = datetime.strptime(start_date, "%Y-%m-%d") - timedelta(days=buffer_days)
     return dt.strftime("%Y-%m-%d")
 
 
