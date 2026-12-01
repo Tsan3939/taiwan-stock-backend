@@ -3,7 +3,7 @@ flask-sock
 flask-cors
 requests
 pandas
-pandas-ta==0.3.14b1
+pandas-ta==0.4.71b0
 yfinance
 python-dateutil
 beautifulsoup4
