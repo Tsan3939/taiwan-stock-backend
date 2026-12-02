@@ -192,7 +192,10 @@ def _slice_display_range(
 
 
 def compute_chart_data(
-    symbol: str, start_date: str, end_date: str
+    symbol: str,
+    start_date: str,
+    end_date: str,
+    include_buffer: bool = False,
 ) -> list[dict]:
     end_date = _clip_end_date(end_date)
     fetch_start = _buffer_start(start_date)
@@ -229,6 +232,9 @@ def compute_chart_data(
         full_rows = _compute_indicators(full_rows)
         full_rows = _drop_invalid_rows(full_rows)
         chart_cache.put(symbol, fetch_start, end_date, full_rows)
+
+    if include_buffer:
+        return full_rows
 
     display_rows = _drop_invalid_rows(
         _slice_display_range(full_rows, start_date, end_date)

@@ -590,6 +590,173 @@ def route_foreign():
         return _json_response({"error": str(exc), "data": []}, 500)
 
 
+def _buffered_price_rows(symbol: str, start_date: str, end_date: str) -> list[dict]:
+    from indicators.chart_data import compute_chart_data
+
+    return compute_chart_data(symbol, start_date, end_date, include_buffer=True)
+
+
+def _series_payload(
+    rows: list[dict],
+    fields: dict[str, list],
+    start_date: str,
+    end_date: str,
+) -> list[dict]:
+    """指標在含緩衝的序列上算完後，只回傳與 K 線相同的日期。"""
+    payload = []
+    for index, row in enumerate(rows):
+        date = row["date"]
+        if date < start_date or date > end_date:
+            continue
+        item = {"date": date}
+        for key, values in fields.items():
+            item[key] = values[index] if index < len(values) else None
+        payload.append(item)
+    return payload
+
+
+@app.route("/api/stocks/percent_b", methods=["GET"])
+def route_percent_b():
+    symbol = request.args.get("symbol", "").strip()
+    start_date = request.args.get("start_date", "").strip()
+    end_date = request.args.get("end_date", "").strip()
+    try:
+        if not symbol or not start_date or not end_date:
+            return _json_response({"error": "缺少 symbol、start_date 或 end_date"}, 400)
+        rows = _buffered_price_rows(symbol, start_date, end_date)
+        from indicators.percent_b import compute_percent_b
+
+        closes = [float(row["close"]) for row in rows]
+        percent_b, ma = compute_percent_b(closes)
+        return _json_response({
+            "symbol": symbol,
+            "data": _series_payload(
+                rows, {"percent_b": percent_b, "ma": ma}, start_date, end_date
+            ),
+        })
+    except Exception as exc:
+        app.logger.error("route_percent_b error: %s", traceback.format_exc())
+        return _json_response({"error": str(exc), "data": []}, 500)
+
+
+@app.route("/api/stocks/rsi", methods=["GET"])
+def route_rsi():
+    symbol = request.args.get("symbol", "").strip()
+    start_date = request.args.get("start_date", "").strip()
+    end_date = request.args.get("end_date", "").strip()
+    try:
+        if not symbol or not start_date or not end_date:
+            return _json_response({"error": "缺少 symbol、start_date 或 end_date"}, 400)
+        rows = _buffered_price_rows(symbol, start_date, end_date)
+        from indicators.wilder_rsi import compute_wilder_rsi
+
+        closes = [float(row["close"]) for row in rows]
+        rsi2 = compute_wilder_rsi(closes, 2)
+        rsi10 = compute_wilder_rsi(closes, 10)
+        return _json_response({
+            "symbol": symbol,
+            "data": _series_payload(
+                rows, {"rsi2": rsi2, "rsi10": rsi10}, start_date, end_date
+            ),
+        })
+    except Exception as exc:
+        app.logger.error("route_rsi error: %s", traceback.format_exc())
+        return _json_response({"error": str(exc), "data": []}, 500)
+
+
+@app.route("/api/stocks/kd", methods=["GET"])
+def route_kd():
+    symbol = request.args.get("symbol", "").strip()
+    start_date = request.args.get("start_date", "").strip()
+    end_date = request.args.get("end_date", "").strip()
+    try:
+        if not symbol or not start_date or not end_date:
+            return _json_response({"error": "缺少 symbol、start_date 或 end_date"}, 400)
+        rows = _buffered_price_rows(symbol, start_date, end_date)
+        from indicators.slow_kd import compute_slow_kd
+
+        highs = [float(row["high"]) for row in rows]
+        lows = [float(row["low"]) for row in rows]
+        closes = [float(row["close"]) for row in rows]
+        ks, ds, rsvs = compute_slow_kd(highs, lows, closes)
+        return _json_response({
+            "symbol": symbol,
+            "data": _series_payload(
+                rows, {"k": ks, "d": ds, "rsv": rsvs}, start_date, end_date
+            ),
+        })
+    except Exception as exc:
+        app.logger.error("route_kd error: %s", traceback.format_exc())
+        return _json_response({"error": str(exc), "data": []}, 500)
+
+
+def _symbol_code(symbol: str) -> str:
+    return symbol.strip().upper().split(".", 1)[0]
+
+
+def _trading_dates(symbol: str, start_date: str, end_date: str) -> list[str]:
+    from indicators.chart_data import compute_chart_data
+
+    rows = compute_chart_data(symbol, start_date, end_date)
+    return [row["date"] for row in rows]
+
+
+@app.route("/api/stocks/foreign_net", methods=["GET"])
+def route_foreign_net():
+    return _route_t86("foreign")
+
+
+@app.route("/api/stocks/trust_net", methods=["GET"])
+def route_trust_net():
+    return _route_t86("trust")
+
+
+def _route_t86(side: str):
+    symbol = request.args.get("symbol", "").strip()
+    start_date = request.args.get("start_date", "").strip()
+    end_date = request.args.get("end_date", "").strip()
+    try:
+        if not symbol or not start_date or not end_date:
+            return _json_response({"error": "缺少 symbol、start_date 或 end_date"}, 400)
+
+        def _load() -> list[dict]:
+            from data_sources.t86_flow import build_net_series
+
+            dates = _trading_dates(symbol, start_date, end_date)
+            return build_net_series(_symbol_code(symbol), dates, side)
+
+        data = _http_executor.submit(_load).result(timeout=90)
+        return _json_response({"symbol": symbol, "data": data})
+    except Exception as exc:
+        app.logger.error("route_t86 %s error: %s", side, traceback.format_exc())
+        return _json_response({"error": str(exc), "data": []}, 500)
+
+
+@app.route("/api/stocks/holders/<int:min_lots>", methods=["GET"])
+def route_holders(min_lots: int):
+    symbol = request.args.get("symbol", "").strip()
+    start_date = request.args.get("start_date", "").strip()
+    end_date = request.args.get("end_date", "").strip()
+    try:
+        if min_lots not in (50, 100, 200, 400, 1000):
+            return _json_response({"error": "不支援的持股級距", "data": []}, 400)
+        if not symbol or not start_date or not end_date:
+            return _json_response({"error": "缺少 symbol、start_date 或 end_date"}, 400)
+
+        def _load() -> list[dict]:
+            from data_sources.tdcc_holders import forward_fill, ratios_by_week
+
+            dates = _trading_dates(symbol, start_date, end_date)
+            weekly = ratios_by_week(_symbol_code(symbol), min_lots, start_date, end_date)
+            return forward_fill(dates, weekly)
+
+        data = _http_executor.submit(_load).result(timeout=90)
+        return _json_response({"symbol": symbol, "data": data})
+    except Exception as exc:
+        app.logger.error("route_holders error: %s", traceback.format_exc())
+        return _json_response({"error": str(exc), "data": []}, 500)
+
+
 @app.route("/api/stocks/chart", methods=["GET"])
 def route_chart():
     symbol = request.args.get("symbol", "").strip()
