@@ -59,6 +59,8 @@ _TWSE_DAY_ALL_URL = "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY_ALL"
 
 # gevent/gunicorn worker 下在 greenlet 做 HTTPS 或 yfinance 可能 RecursionError
 _http_executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="blocking-http")
+# 外資、投信不要排在大戶查詢後面，否則圖會等集保抓完才出現。
+_flow_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="institutional-flow")
 
 app.register_blueprint(search_bp)
 
@@ -725,7 +727,7 @@ def _route_t86(side: str):
             dates = _trading_dates(symbol, start_date, end_date)
             return build_net_series(_symbol_code(symbol), dates, side)
 
-        data = _http_executor.submit(_load).result(timeout=90)
+        data = _flow_executor.submit(_load).result(timeout=90)
         return _json_response({"symbol": symbol, "data": data})
     except Exception as exc:
         app.logger.error("route_t86 %s error: %s", side, traceback.format_exc())
