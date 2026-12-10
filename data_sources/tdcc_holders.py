@@ -166,14 +166,21 @@ def forward_fill(
     rows: list[dict] = []
     cursor = 0
     current: float | None = None
+    increased = True
     found = False
     for day in trading_dates:
         while cursor < len(weekly) and weekly[cursor][0] <= day:
-            current = weekly[cursor][1]
+            new_value = weekly[cursor][1]
+            increased = current is None or new_value >= current
+            current = new_value
             cursor += 1
         if current is not None:
             found = True
-        rows.append({"date": day, "value": current})
+        rows.append({
+            "date": day,
+            "value": current,
+            "up": None if current is None else increased,
+        })
     if not found:
         return []
     return rows

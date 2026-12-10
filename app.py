@@ -713,6 +713,38 @@ def route_trust_net():
     return _route_t86("trust")
 
 
+def _attach_foreign_holdings(
+    code: str,
+    trading_dates: list[str],
+    rows: list[dict],
+) -> list[dict]:
+    """買賣超列加上持股張數。持股抓不到時仍回傳買賣超，不讓整張圖失敗。"""
+    holdings: dict[str, int] = {}
+    if trading_dates:
+        try:
+            from data_sources.foreign_flow import fetch_holding_lots
+
+            fetched = fetch_holding_lots(code, min(trading_dates), max(trading_dates))
+            if fetched:
+                holdings = fetched
+        except Exception:
+            app.logger.exception("外資持股附加失敗 %s", code)
+
+    by_value = {row["date"]: row.get("value") for row in rows}
+    dates = trading_dates or [row["date"] for row in rows]
+    merged: list[dict] = []
+    found = False
+    for day in dates:
+        value = by_value.get(day)
+        holding = holdings.get(day)
+        if value is not None or holding is not None:
+            found = True
+        merged.append({"date": day, "value": value, "holding": holding})
+    if not found:
+        return []
+    return merged
+
+
 def _route_t86(side: str):
     symbol = request.args.get("symbol", "").strip()
     start_date = request.args.get("start_date", "").strip()
@@ -725,7 +757,10 @@ def _route_t86(side: str):
             from data_sources.t86_flow import build_net_series
 
             dates = _trading_dates(symbol, start_date, end_date)
-            return build_net_series(_symbol_code(symbol), dates, side)
+            rows = build_net_series(_symbol_code(symbol), dates, side)
+            if side != "foreign":
+                return rows
+            return _attach_foreign_holdings(_symbol_code(symbol), dates, rows)
 
         data = _flow_executor.submit(_load).result(timeout=90)
         return _json_response({"symbol": symbol, "data": data})

@@ -302,3 +302,69 @@ def fetch_foreign_flow(symbol: str, start_date: str, end_date: str) -> list[dict
         len(holdings),
     )
     return rows
+
+
+_share_cache: dict[tuple[str, str, str], dict[str, int]] = {}
+_share_locks: dict[tuple[str, str, str], threading.Lock] = {}
+
+
+def _share_lock(key: tuple[str, str, str]) -> threading.Lock:
+    with _cache_lock:
+        lock = _share_locks.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _share_locks[key] = lock
+        return lock
+
+
+def _download_holding_lots(code: str, start_date: str, end_date: str) -> dict[str, int] | None:
+    """外資及陸資持有股數，換算成張。失敗回傳 None。"""
+    try:
+        resp = requests.get(
+            FINMIND_URL,
+            params={
+                "dataset": "TaiwanStockShareholding",
+                "data_id": code,
+                "start_date": start_date,
+                "end_date": end_date,
+            },
+            headers=_HEADERS,
+            timeout=20,
+        )
+        resp.raise_for_status()
+        payload = resp.json()
+    except Exception:
+        logger.exception("外資持股區間取得失敗 %s", code)
+        return None
+    if payload.get("status") != 200:
+        logger.warning("外資持股區間異常 %s: %s", code, payload.get("msg"))
+        return None
+
+    lots: dict[str, int] = {}
+    for item in payload.get("data") or []:
+        day = str(item.get("date", ""))[:10]
+        shares = _parse_number(item.get("ForeignInvestmentShares"))
+        if not day or shares <= 0:
+            continue
+        lots[day] = _lots(shares)
+    return lots
+
+
+def fetch_holding_lots(code: str, start_date: str, end_date: str) -> dict[str, int] | None:
+    """區間內每個有資料的交易日對應持股張數。連線失敗回傳 None。"""
+    key = (code, start_date, end_date)
+    with _cache_lock:
+        cached = _share_cache.get(key)
+    if cached is not None:
+        return cached
+    with _share_lock(key):
+        with _cache_lock:
+            cached = _share_cache.get(key)
+        if cached is not None:
+            return cached
+        parsed = _download_holding_lots(code, start_date, end_date)
+        if parsed is None:
+            return None
+        with _cache_lock:
+            _share_cache[key] = parsed
+        return parsed
