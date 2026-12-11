@@ -617,6 +617,29 @@ def _series_payload(
     return payload
 
 
+@app.route("/api/stocks/obv", methods=["GET"])
+def route_obv():
+    symbol = request.args.get("symbol", "").strip()
+    start_date = request.args.get("start_date", "").strip()
+    end_date = request.args.get("end_date", "").strip()
+    try:
+        if not symbol or not start_date or not end_date:
+            return _json_response({"error": "缺少 symbol、start_date 或 end_date"}, 400)
+        rows = _buffered_price_rows(symbol, start_date, end_date)
+        from indicators.obv import compute_obv
+
+        closes = [float(row["close"]) for row in rows]
+        volumes = [float(row.get("volume") or 0) for row in rows]
+        obv = compute_obv(closes, volumes)
+        return _json_response({
+            "symbol": symbol,
+            "data": _series_payload(rows, {"obv": obv}, start_date, end_date),
+        })
+    except Exception as exc:
+        app.logger.error("route_obv error: %s", traceback.format_exc())
+        return _json_response({"error": str(exc), "data": []}, 500)
+
+
 @app.route("/api/stocks/percent_b", methods=["GET"])
 def route_percent_b():
     symbol = request.args.get("symbol", "").strip()
@@ -775,7 +798,7 @@ def route_holders(min_lots: int):
     start_date = request.args.get("start_date", "").strip()
     end_date = request.args.get("end_date", "").strip()
     try:
-        if min_lots not in (50, 100, 200, 400, 1000):
+        if min_lots not in (10, 50, 100, 200, 400, 600, 1000):
             return _json_response({"error": "不支援的持股級距", "data": []}, 400)
         if not symbol or not start_date or not end_date:
             return _json_response({"error": "缺少 symbol、start_date 或 end_date"}, 400)

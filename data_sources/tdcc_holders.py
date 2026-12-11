@@ -18,8 +18,9 @@ logger = logging.getLogger(__name__)
 _PAGE = "https://www.tdcc.com.tw/portal/zh/smWeb/qryStock"
 _HEADERS = {"User-Agent": "Mozilla/5.0"}
 
-# 分級代號起點。50 張以上從 50,001 股那一檔開始加總，直到 1,000,001 以上。
-_LEVEL_FROM = {50: 9, 100: 10, 200: 11, 400: 12, 1000: 15}
+# 分級代號起點。門檻那一檔含較小股數，所以「以上」從下一檔加到最大檔。
+# 10 張以上從 10,001 股，600 張以上從 600,001 股。
+_LEVEL_FROM = {10: 4, 50: 9, 100: 10, 200: 11, 400: 12, 600: 13, 1000: 15}
 
 _week_cache: dict[tuple[str, str], dict[int, float]] = {}
 _week_locks: dict[tuple[str, str], threading.Lock] = {}
