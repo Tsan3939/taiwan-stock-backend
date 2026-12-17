@@ -161,27 +161,42 @@ def forward_fill(
     trading_dates: list[str],
     weekly: list[tuple[str, float]],
 ) -> list[dict]:
-    """每個交易日沿用不大於該日的最新一週比例。"""
-    if not weekly:
+    """把週比例套到交易日。
+
+    基準日 D 的值，用在「上一個基準日之後、到 D 當天為止」的交易日
+    （含 D，不含上一個基準日）。因此新值從上一個基準日的下一個交易日開始，
+    同一段交易日顏色相同。D 之後、下一個基準日出現前，仍沿用 D。
+    增或持平為紅（up=true），減少為綠；第一段沒有前值，視為紅。
+    """
+    if not weekly or not trading_dates:
         return []
+    weekly = sorted(weekly)
     rows: list[dict] = []
-    cursor = 0
-    current: float | None = None
-    increased = True
     found = False
     for day in trading_dates:
-        while cursor < len(weekly) and weekly[cursor][0] <= day:
-            new_value = weekly[cursor][1]
-            increased = current is None or new_value >= current
-            current = new_value
-            cursor += 1
-        if current is not None:
-            found = True
-        rows.append({
-            "date": day,
-            "value": current,
-            "up": None if current is None else increased,
-        })
+        index = _week_index(day, weekly)
+        if index is None:
+            rows.append({"date": day, "value": None, "up": None})
+            continue
+        value = weekly[index][1]
+        if index == 0:
+            increased = True
+        else:
+            increased = value >= weekly[index - 1][1]
+        found = True
+        rows.append({"date": day, "value": value, "up": increased})
     if not found:
         return []
     return rows
+
+
+def _week_index(day: str, weekly: list[tuple[str, float]]) -> int | None:
+    """回傳 day 該用哪一筆基準日。基準日當天仍用該筆，次一交易日起改用下一筆。"""
+    if day <= weekly[0][0]:
+        return 0
+    for index in range(1, len(weekly)):
+        if weekly[index - 1][0] < day <= weekly[index][0]:
+            return index
+    if day > weekly[-1][0]:
+        return len(weekly) - 1
+    return None
